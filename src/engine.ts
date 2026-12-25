@@ -290,10 +290,12 @@ export type SkyConfig = Readonly<{
   faintFrom: number | undefined;
   ignore: string;
   night: Stars;
+  scale?: number;
 }>;
 
 export type Sky = {
   setTheme: (theme: ThemeChoice) => void;
+  setPaused: (isPaused: boolean) => void;
   stop: () => void;
 };
 
@@ -309,6 +311,7 @@ type Running = {
   drawn: number;
   raf: number;
   visible: boolean;
+  paused: boolean;
 };
 
 export const startSky = (
@@ -316,7 +319,7 @@ export const startSky = (
   cells: SkyCells,
   skyWidth: number,
   cell: CellSize,
-  { theme: chosen, faintFrom, ignore, night }: SkyConfig,
+  { theme: chosen, faintFrom, ignore, night, scale = 1 }: SkyConfig,
 ): Sky => {
   const layers = createLayers(canvas);
   const reduced = globalThis.matchMedia("(prefers-reduced-motion: reduce)");
@@ -340,6 +343,7 @@ export const startSky = (
     drawn: 0,
     raf: 0,
     visible: true,
+    paused: false,
   };
 
   const isStar = (c: number, r: number): boolean => {
@@ -377,11 +381,12 @@ export const startSky = (
   };
 
   const resize = (): void => {
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width < 1 || rect.height < 1) {
+    const box = canvas.getBoundingClientRect();
+    if (box.width < 1 || box.height < 1) {
       return;
     }
-    const dpr = Math.min(globalThis.devicePixelRatio || 1, MOST_DPR);
+    const rect = { width: box.width / scale, height: box.height / scale };
+    const dpr = Math.min(globalThis.devicePixelRatio || 1, MOST_DPR) * scale;
     const faint =
       faintFrom ??
       (Number.parseFloat(getComputedStyle(canvas).getPropertyValue("--sky-faint")) || 0);
@@ -447,7 +452,7 @@ export const startSky = (
       draw(EVERY_ROW, TURNS);
       return;
     }
-    if (!sky.visible || document.hidden) {
+    if (sky.paused || !sky.visible || document.hidden) {
       return;
     }
     sky.clock = { ...sky.clock, last: performance.now(), drawnAt: Number.NEGATIVE_INFINITY };
@@ -458,7 +463,9 @@ export const startSky = (
     const rect = canvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    return x >= 0 && y >= 0 && x <= rect.width && y <= rect.height ? { x, y } : undefined;
+    return x >= 0 && y >= 0 && x <= rect.width && y <= rect.height
+      ? { x: x / scale, y: y / scale }
+      : undefined;
   };
   const onPointerMove = (e: PointerEvent): void => {
     if (reduced.matches || e.pointerType === "touch") {
@@ -514,6 +521,12 @@ export const startSky = (
     setTheme: (next: ThemeChoice): void => {
       sky.choice = next;
       onTheme();
+    },
+    setPaused: (isPaused: boolean): void => {
+      if (isPaused !== sky.paused) {
+        sky.paused = isPaused;
+        schedule();
+      }
     },
     stop: (): void => {
       listening.abort();

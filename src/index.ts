@@ -122,6 +122,7 @@ export type MountOptions = {
   faintFrom?: number;
   ignore?: string;
   night?: Stars;
+  scale?: number;
 };
 
 export type MountedSky = Sky & {
@@ -136,10 +137,15 @@ export const mountSky = (
     faintFrom,
     ignore = CONTROLS,
     night = NIGHT,
+    scale = 1,
   }: MountOptions = {},
 ): MountedSky => {
   const loading = new AbortController();
-  const mounted: { theme: ThemeChoice; running: Sky | undefined } = { theme, running: undefined };
+  const mounted: { theme: ThemeChoice; running: Sky | undefined; paused: boolean } = {
+    theme,
+    running: undefined,
+    paused: false,
+  };
   const ready = loadSky(assets, loading.signal).then(
     (cells) => {
       if (!loading.signal.aborted) {
@@ -148,7 +154,9 @@ export const mountSky = (
           faintFrom,
           ignore,
           night,
+          scale,
         });
+        mounted.running.setPaused(mounted.paused);
       }
     },
     (error: unknown) => {
@@ -162,6 +170,10 @@ export const mountSky = (
     setTheme: (next: ThemeChoice): void => {
       mounted.theme = next;
       mounted.running?.setTheme(next);
+    },
+    setPaused: (isPaused: boolean): void => {
+      mounted.paused = isPaused;
+      mounted.running?.setPaused(isPaused);
     },
     stop: (): void => {
       loading.abort();

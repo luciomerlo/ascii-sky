@@ -1,0 +1,10 @@
+{
+  "day": "Dzień",
+  "sunset": "Zachód słońca",
+  "night": "Noc",
+  "auto": "Automatycznie",
+  "uninstall": "Odinstaluj",
+  "uninstallConfirm": "Czy na pewno chcesz odinstalować ASCII Sky?",
+  "yes": "Tak",
+  "no": "Nie"
+}

@@ -1,0 +1,10 @@
+{
+  "day": "Päivä",
+  "sunset": "Auringonlasku",
+  "night": "Yö",
+  "auto": "Automaattinen",
+  "uninstall": "Poista asennus",
+  "uninstallConfirm": "Haluatko varmasti poistaa ASCII Skyn asennuksen?",
+  "yes": "Kyllä",
+  "no": "Ei"
+}

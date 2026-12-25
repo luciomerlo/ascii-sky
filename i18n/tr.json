@@ -1,0 +1,10 @@
+{
+  "day": "Gündüz",
+  "sunset": "Gün batımı",
+  "night": "Gece",
+  "auto": "Otomatik",
+  "uninstall": "Kaldır",
+  "uninstallConfirm": "ASCII Sky'ı kaldırmak istediğinizden emin misiniz?",
+  "yes": "Evet",
+  "no": "Hayır"
+}

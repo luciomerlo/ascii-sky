@@ -1,0 +1,10 @@
+{
+  "day": "Dag",
+  "sunset": "Solnedgång",
+  "night": "Natt",
+  "auto": "Automatiskt",
+  "uninstall": "Avinstallera",
+  "uninstallConfirm": "Vill du verkligen avinstallera ASCII Sky?",
+  "yes": "Ja",
+  "no": "Nej"
+}

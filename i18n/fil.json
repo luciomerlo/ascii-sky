@@ -1,0 +1,10 @@
+{
+  "day": "Araw",
+  "sunset": "Paglubog ng araw",
+  "night": "Gabi",
+  "auto": "Awtomatiko",
+  "uninstall": "I-uninstall",
+  "uninstallConfirm": "Sigurado ka bang gusto mong i-uninstall ang ASCII Sky?",
+  "yes": "Oo",
+  "no": "Hindi"
+}

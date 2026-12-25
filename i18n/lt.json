@@ -1,0 +1,10 @@
+{
+  "day": "Diena",
+  "sunset": "Saulėlydis",
+  "night": "Naktis",
+  "auto": "Automatinis",
+  "uninstall": "Pašalinti",
+  "uninstallConfirm": "Ar tikrai norite pašalinti ASCII Sky?",
+  "yes": "Taip",
+  "no": "Ne"
+}

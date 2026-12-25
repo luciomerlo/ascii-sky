@@ -1,0 +1,401 @@
+#!/usr/bin/python3 -B
+"""ascii-sky as the Hyprland desktop background. Right-click it to pick a sky.
+
+Based on https://github.com/unvalley/ascii-sky by unvalley (MIT).
+"""
+
+import json
+import math
+import os
+import re
+import signal
+import socket
+import sys
+from ctypes import CDLL
+from datetime import datetime, timezone
+from pathlib import Path
+
+if __name__ == "__main__" and "--plugin" in sys.argv:
+    # The shell stops a plugin's process with SIGKILL. Let that hit this stand-in: the real one
+    # then sees its pipe close, and can put the bar's colours back before it quits.
+    child = os.fork()
+    if child:
+        sys.exit(os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) & 0xFF)
+
+MISSING_LIBRARIES = 3
+
+try:
+    CDLL("libgtk4-layer-shell.so")  # Must be loaded before GTK loads libwayland.
+    import gi
+
+    gi.require_version("Gdk", "4.0")
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gtk4LayerShell", "1.0")
+    gi.require_version("WebKit", "6.0")
+    from gi.repository import Gdk, Gio, GLib, GLibUnix, Gtk, Gtk4LayerShell as Shell, WebKit
+except (ImportError, OSError, ValueError) as error:
+    print(f"ascii-sky: {error}", file=sys.stderr)
+    sys.exit(MISSING_LIBRARIES)
+
+PAGE = Path(__file__).resolve().parent / "index.html"
+STATE = Path(GLib.get_user_state_dir()) / "ascii-sky" / "theme"
+# The shell colours this replaced, to put back on the way out.
+BEFORE = STATE.with_name("shell-before.json")
+# The plugin sends these translated.
+CHOICES = {"light": "Day", "sunset": "Sunset", "dark": "Night", "auto": "Auto"}
+# Omarchy reads this file live and lays it over the current theme.
+SHELL_TOML = Path.home() / ".config/omarchy/shell.toml"
+# Panels write in the bar's text colour on the popups background, so the two must contrast.
+COLOURS = {
+    "light": {
+        "bar": {"background": "#8fd6f7", "text": "#0a3049", "active": "#a80f35"},
+        "popups": {"background": "#e3f4fd", "text": "#0a3049", "border": "#2b8fc4"},
+    },
+    "sunset": {
+        "bar": {"background": "#f7a052", "text": "#3a1604", "active": "#8a0020"},
+        "popups": {"background": "#fdebd8", "text": "#3a1604", "border": "#d9702a"},
+    },
+    "dark": {
+        "bar": {"background": "#0c2a5e", "text": "#d8e7ff", "active": "#ff8fa3"},
+        "popups": {"background": "#0a1f45", "text": "#d8e7ff", "border": "#5b8fe0"},
+    },
+}
+# "foreground" is the text colour of whatever surface a control sits on, so selections and
+# hovers read on light panels and on Omarchy's dark menus alike.
+for colours in COLOURS.values():
+    border = colours["popups"]["border"]
+    colours["controls"] = {
+        "normal-color": "foreground", "normal-border": border,
+        "hover-cursor-color": "foreground", "hover-cursor-border": border,
+        "focus-color": "foreground", "focus-border": border,
+        "selected-color": "foreground", "selected-border": border,
+    }
+HYPR = (Path(os.environ.get("XDG_RUNTIME_DIR", "/run"))
+        / "hypr" / os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", ""))
+# Anything else (focus, titles) cannot change what covers the desktop.
+RELEVANT = ("workspace", "focusedmon", "openwindow", "closewindow", "movewindow",
+            "changefloating", "fullscreen", "monitor", "moveworkspace")
+CHECK_SECONDS = 5  # Locking and screen-off send no event.
+
+
+def here():
+    """Latitude and longitude of the time zone's city, in degrees."""
+    zone = os.path.realpath("/etc/localtime").partition("zoneinfo/")[2]
+    for line in Path("/usr/share/zoneinfo/zone.tab").read_text().splitlines():
+        fields = line.split("\t")
+        if not line.startswith("#") and fields[2] == zone:
+            def degrees(text):
+                whole = 2 if len(text) in (5, 7) else 3
+                minutes = int(text[1 + whole:3 + whole]) / 60
+                return (int(text[1:1 + whole]) + minutes) * (-1 if text[0] == "-" else 1)
+            return tuple(map(degrees, re.findall(r"[+-]\d+", fields[1])))
+    return None
+
+
+def sky_at(when, place):
+    """Day while the sun is up, sunset from its last hour to nightfall, then night."""
+    if place is None:
+        hour = when.astimezone().hour
+        return "light" if 7 <= hour < 18 else "sunset" if 18 <= hour < 20 else "dark"
+    latitude, longitude = map(math.radians, place)
+    days = when.timestamp() / 86400 - 10957.5  # Since noon on 1 January 2000, UTC.
+    mean = math.radians(357.529 + 0.98560028 * days)
+    ecliptic = math.radians(280.459 + 0.98564736 * days
+                            + 1.915 * math.sin(mean) + 0.020 * math.sin(2 * mean))
+    tilt = math.radians(23.439)
+    ascension = math.atan2(math.cos(tilt) * math.sin(ecliptic), math.cos(ecliptic))
+    declination = math.asin(math.sin(tilt) * math.sin(ecliptic))
+    sidereal = math.radians((280.46062 + 360.98564737 * days) % 360)
+    hour_angle = math.remainder(sidereal + longitude - ascension, 2 * math.pi)
+    altitude = math.degrees(math.asin(
+        math.sin(latitude) * math.sin(declination)
+        + math.cos(latitude) * math.cos(declination) * math.cos(hour_angle)))
+    if hour_angle > 0 and -6 < altitude < 10:
+        return "sunset"
+    return "light" if altitude > -0.8 else "dark"
+
+
+def hypr(request):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(1)
+        s.connect(str(HYPR / ".socket.sock"))
+        s.sendall(f"j/{request}".encode())
+        return json.loads(b"".join(iter(lambda: s.recv(65536), b"")))
+
+
+def uncovered_monitors():
+    """Names of the lit monitors whose desktop is not hidden by windows."""
+    if hypr("locked").get("locked"):
+        return set()
+    covered = {c["workspace"]["id"] for c in hypr("clients")
+               if c["mapped"] and not c["hidden"] and (not c["floating"] or c["fullscreen"])}
+    return {m["name"] for m in hypr("monitors")
+            if m["dpmsStatus"] and m["activeWorkspace"]["id"] not in covered}
+
+
+def section_values(toml, name, keys):
+    """What the keys of one section are set to, as written; None for a key that is not there."""
+    values, section = dict.fromkeys(keys), ""
+    for line in toml.splitlines():
+        header = re.match(r"\s*\[([\w-]+)\]", line)
+        pair = re.match(r"\s*([\w-]+)\s*=\s*(.*)", line)
+        if header:
+            section = header[1]
+        elif pair and section == name and pair[1] in values:
+            values[pair[1]] = pair[2]
+    return values
+
+
+def with_section(toml, name, values):
+    """The same toml with these keys of one section set, or dropped for None. All else is kept."""
+    wanted = [f"{key} = {value}" for key, value in values.items() if value is not None]
+    lines, section, placed = [], "", False
+    for line in toml.splitlines():
+        header = re.match(r"\s*\[([\w-]+)\]", line)
+        pair = re.match(r"\s*([\w-]+)\s*=", line)
+        if header:
+            section = header[1]
+        elif pair and section == name and pair[1] in values:
+            continue
+        lines.append(line)
+        if header and section == name and not placed:
+            lines += wanted
+            placed = True
+    if wanted and not placed:
+        lines += [""] * bool(lines) + [f"[{name}]", *wanted]
+    text = "\n".join(lines) + "\n"
+    if not wanted:  # Drop the header too when nothing is left under it.
+        text = re.sub(rf"(?m)^\[{re.escape(name)}\]\s*(?=^\[|\Z)", "", text)
+    return text.strip("\n") + "\n" if text.strip() else ""
+
+
+def write_shell(sections):
+    old = SHELL_TOML.read_text() if SHELL_TOML.exists() else ""
+    new = old
+    for name, values in sections.items():
+        new = with_section(new, name, values)
+    if new != old:
+        SHELL_TOML.write_text(new)
+
+
+def paint_shell(theme):
+    if not BEFORE.exists():
+        old = SHELL_TOML.read_text() if SHELL_TOML.exists() else ""
+        BEFORE.parent.mkdir(parents=True, exist_ok=True)
+        BEFORE.write_text(json.dumps(
+            {name: section_values(old, name, keys) for name, keys in COLOURS[theme].items()}))
+    write_shell({name: {key: f'"{colour}"' for key, colour in colours.items()}
+                 for name, colours in COLOURS[theme].items()})
+
+
+def restore_shell():
+    if BEFORE.exists():
+        write_shell(json.loads(BEFORE.read_text()))
+        BEFORE.unlink()
+
+
+class Wallpaper(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="io.github.luciomerlo.AsciiSky")
+        self.skies = {}  # Gdk.Monitor -> (window, view)
+        self.clear = set()
+        self.pending = 0
+        self.labels = CHOICES
+        self.uninstall = None  # Its label, once the plugin has sent it.
+        self.orders = b""
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        self.hold()
+        saved = STATE.read_text().strip() if STATE.exists() else ""
+        self.choice = saved if saved in CHOICES else "auto"
+        self.place = here()
+        self.theme = self.wanted()
+        paint_shell(self.theme)
+
+        # For scripts: gapplication action io.github.luciomerlo.AsciiSky theme "'auto'"
+        action = Gio.SimpleAction.new("theme", GLib.VariantType("s"))
+        action.connect("activate", lambda _, choice: self.pick(choice.get_string()))
+        self.add_action(action)
+        # WebKit draws a menu item as a checkbox only for an action with a boolean state.
+        self.items = {}
+        for choice in CHOICES:
+            item = Gio.SimpleAction.new_stateful(
+                f"sky-{choice}", None, GLib.Variant("b", choice == self.choice))
+            item.connect("activate", lambda *_, choice=choice: self.pick(choice))
+            self.items[choice] = item
+
+        self.ask_uninstall = Gio.SimpleAction.new("uninstall", None)
+        self.ask_uninstall.connect("activate", lambda *_: print("uninstall", flush=True))
+
+        self.monitors = Gdk.Display.get_default().get_monitors()
+        self.monitors.connect("items-changed", lambda *_: self.sync_monitors())
+        self.sync_monitors()
+
+        self.events = socket.socket(socket.AF_UNIX)
+        self.events.connect(str(HYPR / ".socket2.sock"))
+        self.buffer = b""
+        GLib.io_add_watch(self.events.fileno(), GLib.PRIORITY_DEFAULT,
+                          GLib.IOCondition.IN | GLib.IOCondition.HUP, self.on_event)
+        if "--plugin" in sys.argv:
+            GLib.io_add_watch(sys.stdin.fileno(), GLib.PRIORITY_DEFAULT,
+                              GLib.IOCondition.IN | GLib.IOCondition.HUP, self.on_order)
+        GLib.timeout_add_seconds(CHECK_SECONDS, self.refresh)
+        self.refresh()
+
+    def do_activate(self):
+        pass
+
+    def do_shutdown(self):
+        restore_shell()
+        Gtk.Application.do_shutdown(self)
+
+    def on_order(self, *_):
+        """The plugin sends the menu's labels as a line of JSON, and closes the pipe to quit.
+
+        It is told "uninstall" on stdout, and asks before it does so.
+        """
+        data = os.read(sys.stdin.fileno(), 65536)
+        if not data:
+            self.quit()
+            return False
+        *lines, self.orders = (self.orders + data).split(b"\n")
+        for line in filter(None, lines):
+            try:
+                order = json.loads(line)
+                labels = {**CHOICES, **order["labels"]}
+            except (ValueError, KeyError, TypeError) as error:
+                # An update can pair this program with the plugin's older half for a moment.
+                print(f"ascii-sky: ignored an order: {error!r}", file=sys.stderr)
+                continue
+            self.labels = {choice: str(labels[choice]) for choice in CHOICES}
+            self.uninstall = order.get("uninstall")
+            Gtk.Widget.set_default_direction(
+                Gtk.TextDirection.RTL if order.get("rtl") else Gtk.TextDirection.LTR)
+        return True
+
+    def sync_monitors(self):
+        now = list(self.monitors)
+        for gone in [m for m in self.skies if m not in now]:
+            self.skies.pop(gone)[0].destroy()
+        for monitor in now:
+            if monitor not in self.skies:
+                self.skies[monitor] = self.open_sky(monitor)
+
+    def open_sky(self, monitor):
+        content = WebKit.UserContentManager()
+        content.add_script(WebKit.UserScript.new(
+            f"document.documentElement.dataset.theme = {json.dumps(self.theme)};",
+            WebKit.UserContentInjectedFrames.TOP_FRAME,
+            WebKit.UserScriptInjectionTime.START, None, None))
+        view = WebKit.WebView(user_content_manager=content)
+        view.connect("context-menu", self.on_menu)
+        view.connect("load-changed", lambda v, e: e == WebKit.LoadEvent.FINISHED and self.tell(monitor))
+        view.connect("web-process-terminated", lambda v, _: v.reload())
+        view.load_uri(PAGE.as_uri())
+
+        window = Gtk.ApplicationWindow(application=self, child=view)
+        Shell.init_for_window(window)
+        Shell.set_namespace(window, "ascii-sky")
+        Shell.set_layer(window, Shell.Layer.BACKGROUND)
+        Shell.set_monitor(window, monitor)
+        Shell.set_exclusive_zone(window, -1)
+        # Lets the arrows and Enter work in the menu; the sky takes the keyboard only when clicked.
+        Shell.set_keyboard_mode(window, Shell.KeyboardMode.ON_DEMAND)
+        for edge in (Shell.Edge.TOP, Shell.Edge.BOTTOM, Shell.Edge.LEFT, Shell.Edge.RIGHT):
+            Shell.set_anchor(window, edge, True)
+        window.present()
+        return window, view
+
+    def on_menu(self, _view, menu, _hit):
+        menu.remove_all()
+        for choice, label in self.labels.items():
+            if choice == "auto":
+                menu.append(WebKit.ContextMenuItem.new_separator())
+            menu.append(WebKit.ContextMenuItem.new_from_gaction(self.items[choice], label, None))
+        if self.uninstall:
+            menu.append(WebKit.ContextMenuItem.new_separator())
+            menu.append(WebKit.ContextMenuItem.new_from_gaction(
+                self.ask_uninstall, self.uninstall, None))
+        return False
+
+    def wanted(self):
+        if self.choice == "auto":
+            return sky_at(datetime.now(timezone.utc), self.place)
+        return self.choice
+
+    def pick(self, choice):
+        if choice not in CHOICES:
+            return
+        self.choice = choice
+        for name, item in self.items.items():
+            item.set_state(GLib.Variant("b", name == choice))
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        STATE.write_text(choice)
+        self.apply()
+
+    def apply(self):
+        theme = self.wanted()
+        if theme != self.theme:
+            self.theme = theme
+            paint_shell(theme)
+            for monitor in self.skies:
+                self.tell(monitor)
+
+    def tell(self, monitor):
+        theme = json.dumps(self.theme)
+        paused = json.dumps(monitor.get_connector() not in self.clear)
+        self.skies[monitor][1].evaluate_javascript(
+            f"globalThis.setSky?.({theme}, {paused})", -1, None, None, None, None)
+
+    def refresh(self):
+        self.apply()
+        try:
+            clear = uncovered_monitors()
+        except (OSError, ValueError):
+            return True
+        if clear != self.clear:
+            self.clear = clear
+            for monitor in self.skies:
+                self.tell(monitor)
+        return True
+
+    def refresh_soon(self):
+        if not self.pending:
+            def run():
+                self.pending = 0
+                self.refresh()
+                return False
+            self.pending = GLib.timeout_add(80, run)
+
+    def raise_skies(self):
+        # The Omarchy background opened after this one, so it is drawn on top. Reopen to pass it.
+        for window, _ in self.skies.values():
+            window.set_visible(False)
+            window.set_visible(True)
+        return False
+
+    def on_event(self, *_):
+        data = self.events.recv(65536)
+        if not data:  # Hyprland has gone.
+            self.quit()
+            return False
+        *lines, self.buffer = (self.buffer + data).split(b"\n")
+        for line in lines:
+            name, _, value = line.decode(errors="replace").partition(">>")
+            if name == "openlayer" and value == "omarchy-background":
+                GLib.timeout_add(200, self.raise_skies)
+            elif name.startswith(RELEVANT):
+                self.refresh_soon()
+        return True
+
+
+def main():
+    app = Wallpaper()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, sig, app.quit)
+    return app.run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

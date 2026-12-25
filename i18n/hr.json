@@ -1,0 +1,10 @@
+{
+  "day": "Dan",
+  "sunset": "Zalazak sunca",
+  "night": "Noć",
+  "auto": "Automatski",
+  "uninstall": "Deinstaliraj",
+  "uninstallConfirm": "Jeste li sigurni da želite deinstalirati ASCII Sky?",
+  "yes": "Da",
+  "no": "Ne"
+}

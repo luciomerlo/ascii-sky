@@ -1,0 +1,11 @@
+{
+  "day": "Day",
+  "sunset": "Sunset",
+  "night": "Night",
+  "auto": "Auto",
+  "uninstall": "Uninstall",
+  "uninstallConfirm": "Are you sure you want to uninstall ASCII Sky?",
+  "yes": "Yes",
+  "no": "No",
+  "missing": "Install the missing packages: webkitgtk-6.0 gtk4-layer-shell python-gobject"
+}

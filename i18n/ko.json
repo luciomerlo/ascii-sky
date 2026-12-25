@@ -1,0 +1,10 @@
+{
+  "day": "낮",
+  "sunset": "노을",
+  "night": "밤",
+  "auto": "자동",
+  "uninstall": "제거",
+  "uninstallConfirm": "ASCII Sky를 제거하시겠습니까?",
+  "yes": "예",
+  "no": "아니요"
+}

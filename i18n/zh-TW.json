@@ -1,0 +1,10 @@
+{
+  "day": "白天",
+  "sunset": "日落",
+  "night": "夜晚",
+  "auto": "自動",
+  "uninstall": "解除安裝",
+  "uninstallConfirm": "確定要解除安裝 ASCII Sky 嗎？",
+  "yes": "是",
+  "no": "否"
+}

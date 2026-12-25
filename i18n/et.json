@@ -1,0 +1,10 @@
+{
+  "day": "Päev",
+  "sunset": "Päikeseloojang",
+  "night": "Öö",
+  "auto": "Automaatne",
+  "uninstall": "Desinstalli",
+  "uninstallConfirm": "Kas soovid kindlasti ASCII Sky desinstallida?",
+  "yes": "Jah",
+  "no": "Ei"
+}

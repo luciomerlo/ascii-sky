@@ -43,6 +43,7 @@
     "bench": "node scripts/bench.mjs",
     "build": "tsc -p tsconfig.build.json",
     "build:demo": "vite build demo",
+    "build:wallpaper": "npx --yes esbuild wallpaper/main.ts --bundle --minify --format=iife --target=safari17 --loader:.webp=dataurl --loader:.txt=dataurl --outfile=wallpaper/bundle.js",
     "check": "tsc",
     "dev": "vite demo",
     "lint": "biome check --error-on-warnings",

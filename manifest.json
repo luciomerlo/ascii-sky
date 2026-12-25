@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "luciomerlo.ascii-sky",
+  "name": "ASCII Sky",
+  "version": "1.0.0",
+  "author": "luciomerlo",
+  "license": "MIT",
+  "repository": "https://github.com/luciomerlo/ascii-sky",
+  "description": "Animated ASCII sky wallpaper with Day, Sunset, Night and Auto on right-click. Based on https://github.com/unvalley/ascii-sky by unvalley.",
+  "kinds": ["service"],
+  "entryPoints": { "service": "Service.qml" }
+}
