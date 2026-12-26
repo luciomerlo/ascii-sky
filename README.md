@@ -21,6 +21,8 @@ Turn it off with `omarchy plugin disable luciomerlo.ascii-sky`, or uninstall it 
 which asks first. Your own bar colours come back; the opaque bar stays until you run
 `omarchy bar background none`.
 
+After updating the plugin, run `omarchy restart shell`: the shell keeps the old code until then.
+
 ## What it does
 
 - **Right-click the desktop** for the menu. The choice is remembered.
