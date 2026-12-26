@@ -37,6 +37,43 @@ Item {
     if (sky.running) sky.write(menu + "\n")
   }
 
+  // The sky's colours, which the program writes to shell.toml; undefined once it has quit.
+  // Some of the shell, like the message shown while an app opens, takes its background
+  // from the base palette, which shell.toml cannot set.
+  readonly property var paletteRoles: ["background", "foreground", "accent", "urgent", "warning"]
+  readonly property var shellValues: Commons.Color.shellValues
+  property bool painted: false
+  onShellValuesChanged: paint()
+
+  function paint() {
+    var ours = shellValues["ascii-sky.background"] !== undefined
+    if (!ours) {
+      if (painted) unpaint()
+      return
+    }
+    painted = true
+    for (var i = 0; i < paletteRoles.length; i++) {
+      var colour = shellValues["ascii-sky." + paletteRoles[i]]
+      if (colour) Commons.Color[paletteRoles[i]] = colour
+    }
+  }
+
+  function unpaint() {
+    painted = false
+    Commons.Color.colorsFile.reload()
+  }
+
+  // A change of Omarchy theme loads its palette over ours.
+  Connections {
+    target: Commons.Color
+    function onBackgroundChanged() { if (root.painted) Qt.callLater(root.paint) }
+    function onForegroundChanged() { if (root.painted) Qt.callLater(root.paint) }
+    function onAccentChanged() { if (root.painted) Qt.callLater(root.paint) }
+  }
+
+  Component.onCompleted: paint()
+  Component.onDestruction: if (painted) unpaint()
+
   function askUninstall() {
     confirm.selectedIndex = 0
     question.visible = true

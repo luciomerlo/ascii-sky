@@ -26,8 +26,8 @@ which asks first. Your own bar colours come back; the opaque bar stays until you
 - **Right-click the desktop** for the menu. The choice is remembered.
 - **Auto** follows the sun over your time zone's city, worked out offline: Day from sunrise,
   Sunset from about an hour before the sun sets until nightfall, then Night.
-- **Bar and panels** take the sky's colours through `[bar]`, `[popups]` and `[controls]` in
-  `~/.config/omarchy/shell.toml`. Other settings in that file are left alone.
+- **The whole shell** takes the sky's colours: bar, panels, menus, notifications, tooltips and
+  dialogs. They are set in `~/.config/omarchy/shell.toml`, where other settings are left alone.
 - **It rests** while windows cover the desktop, the screen is locked or off.
 - **Every Omarchy language**: the menu follows Setup > Region > Language. To fix a translation,
   edit its file in [`i18n/`](i18n).

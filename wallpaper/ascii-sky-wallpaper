@@ -46,30 +46,46 @@ CHOICES = {"light": "Day", "sunset": "Sunset", "dark": "Night", "auto": "Auto"}
 # Omarchy reads this file live and lays it over the current theme.
 SHELL_TOML = Path.home() / ".config/omarchy/shell.toml"
 # Panels write in the bar's text colour on the popups background, so the two must contrast.
-COLOURS = {
-    "light": {
-        "bar": {"background": "#8fd6f7", "text": "#0a3049", "active": "#a80f35"},
-        "popups": {"background": "#e3f4fd", "text": "#0a3049", "border": "#2b8fc4"},
-    },
-    "sunset": {
-        "bar": {"background": "#f7a052", "text": "#3a1604", "active": "#8a0020"},
-        "popups": {"background": "#fdebd8", "text": "#3a1604", "border": "#d9702a"},
-    },
-    "dark": {
-        "bar": {"background": "#0c2a5e", "text": "#d8e7ff", "active": "#ff8fa3"},
-        "popups": {"background": "#0a1f45", "text": "#d8e7ff", "border": "#5b8fe0"},
-    },
+SKIES = {
+    "light": {"bar": "#8fd6f7", "background": "#e3f4fd", "text": "#0a3049", "border": "#2b8fc4",
+              "accent": "#0b6090", "urgent": "#a80f35", "warning": "#7a4f00"},
+    "sunset": {"bar": "#f7a052", "background": "#fdebd8", "text": "#3a1604", "border": "#d9702a",
+               "accent": "#983a06", "urgent": "#8a0020", "warning": "#704400"},
+    "dark": {"bar": "#0c2a5e", "background": "#0a1f45", "text": "#d8e7ff", "border": "#5b8fe0",
+             "accent": "#8fbcff", "urgent": "#ff8fa3", "warning": "#ffd479"},
 }
-# "foreground" is the text colour of whatever surface a control sits on, so selections and
-# hovers read on light panels and on Omarchy's dark menus alike.
-for colours in COLOURS.values():
-    border = colours["popups"]["border"]
-    colours["controls"] = {
-        "normal-color": "foreground", "normal-border": border,
-        "hover-cursor-color": "foreground", "hover-cursor-border": border,
-        "focus-color": "foreground", "focus-border": border,
-        "selected-color": "foreground", "selected-border": border,
+
+
+def shell_sections(sky):
+    """Every surface the shell draws. One left out would mix its theme's colours with the sky's."""
+    background, text, border = sky["background"], sky["text"], sky["border"]
+    accent, urgent = sky["accent"], sky["urgent"]
+    card = {"background": background, "text": text, "border": border}
+    menu = {**card, "scrim": background, "selected-background": text,
+            "selected-text": accent, "selected-border": border}
+    return {
+        # Not Omarchy's: Service.qml lays it over the base palette, which shell.toml cannot set.
+        "ascii-sky": {"background": background, "foreground": text, "accent": accent,
+                      "urgent": urgent, "warning": sky["warning"]},
+        "bar": {"background": sky["bar"], "text": text, "active": urgent},
+        "popups": card,
+        "tooltip": card,
+        "notifications": {**card, "countdown": accent},
+        "menu": menu,
+        "launcher": menu,
+        "polkit": {**card, "text-error": urgent, "border-error": urgent,
+                   "scrim": background, "accent": accent},
+        "lock": {"text": text, "placeholder": text, "text-error": urgent, "border": border,
+                 "border-active": accent, "border-error": urgent},
+        "image-picker": {"text": text, "selected-border": accent, "unselected-border": text},
+        # "foreground" is the text colour of whatever surface a control sits on.
+        "controls": {f"{state}-{key}": value
+                     for state in ("normal", "hover-cursor", "focus", "selected")
+                     for key, value in (("color", "foreground"), ("border", border))},
     }
+
+
+COLOURS = {theme: shell_sections(sky) for theme, sky in SKIES.items()}
 HYPR = (Path(os.environ.get("XDG_RUNTIME_DIR", "/run"))
         / "hypr" / os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", ""))
 # Anything else (focus, titles) cannot change what covers the desktop.
@@ -179,11 +195,14 @@ def write_shell(sections):
 
 
 def paint_shell(theme):
-    if not BEFORE.exists():
+    kept = json.loads(BEFORE.read_text()) if BEFORE.exists() else {}
+    # After a crash and an update, only the sections the older version did not paint are new.
+    new = {name: keys for name, keys in COLOURS[theme].items() if name not in kept}
+    if new:
         old = SHELL_TOML.read_text() if SHELL_TOML.exists() else ""
         BEFORE.parent.mkdir(parents=True, exist_ok=True)
         BEFORE.write_text(json.dumps(
-            {name: section_values(old, name, keys) for name, keys in COLOURS[theme].items()}))
+            kept | {name: section_values(old, name, keys) for name, keys in new.items()}))
     write_shell({name: {key: f'"{colour}"' for key, colour in colours.items()}
                  for name, colours in COLOURS[theme].items()})
 

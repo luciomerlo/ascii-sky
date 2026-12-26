@@ -36,6 +36,24 @@ class ShellToml(unittest.TestCase):
             self.assertEqual(sorted(text.split("\n")), sorted(before.split("\n")))
 
 
+def contrast(one, other):
+    def light(colour):
+        parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        parts = [p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts]
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+    low, high = sorted((light(one), light(other)))
+    return (high + 0.05) / (low + 0.05)
+
+
+class Colours(unittest.TestCase):
+    def test_everything_written_is_readable(self):
+        for theme, sky in wallpaper.SKIES.items():
+            for key in ("text", "accent", "urgent", "warning"):
+                self.assertGreaterEqual(contrast(sky[key], sky["background"]), 4.5, f"{theme} {key}")
+            for key in ("text", "urgent"):
+                self.assertGreaterEqual(contrast(sky[key], sky["bar"]), 4.5, f"{theme} bar {key}")
+
+
 class Auto(unittest.TestCase):
     def at(self, hour, minute=0):
         when = datetime(2026, 12, 25, hour, minute, tzinfo=timezone(timedelta(hours=-3)))
